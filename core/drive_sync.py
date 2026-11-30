@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import List, Dict, Any, Optional
@@ -338,8 +339,12 @@ class DriveApiScanner:
                     sub_materials["slide"].extend(deeper_materials["slide"])
                     sub_materials["audio"].extend(deeper_materials["audio"])
             if sub_materials["slide"] or sub_materials["audio"]:
+                titulo = subfolder["name"]
+                if re.match(r"(?i)^\s*parte\s*\d+\s*$", titulo):
+                    # Subpasta chamada só "parte 1" não diz de que aula é: leva o nome da pasta da aula.
+                    titulo = f"{lesson_folder['name'].strip()} - {titulo.strip().capitalize()}"
                 sub_lessons.append({
-                    "lesson_title": subfolder["name"],
+                    "lesson_title": titulo,
                     "slide": sub_materials["slide"],
                     "audio": sub_materials["audio"],
                     "folder_path": subfolder["id"],
