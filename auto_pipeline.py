@@ -104,6 +104,17 @@ def run() -> int:
     if only_ucs_raw:
         logger.info(f"PIPELINE_ONLY_UCS configurado - restringindo a varredura a: {units_to_scan}")
 
+    # Não baixa do Drive o que já foi concluído (a decisão abaixo seria "já processada - pulando" mesmo).
+    # Aula SEM_SLIDES continua sendo baixada: o código abaixo refaz a aula se os slides aparecerem depois.
+    def _ja_concluida(uc: str, nome: str) -> bool:
+        if not db_manager.is_lesson_completed(uc, nome):
+            return False
+        row = db_manager.get_lesson_status(uc, nome)
+        return not (row and (row.get("details") or "").startswith("SEM_SLIDES"))
+
+    if hasattr(drive_sync, "skip_if_done"):
+        drive_sync.skip_if_done = _ja_concluida
+
     for unit_code in units_to_scan:
         lessons = drive_sync.scan_local_lessons(unit_code)
         if not lessons:
@@ -228,6 +239,15 @@ def run() -> int:
                 )
 
     logger.info("=" * 70)
+
+    # Apaga o cache de download do Drive ao terminar (ainda com o lock): a próxima rodada baixa tudo de novo
+    # de qualquer jeito, e deixar ~10 GB parados no cartão do Pi até a rodada seguinte só ocupa espaço.
+    try:
+        import shutil
+        from config.settings import settings
+        shutil.rmtree(Path(settings.storage.temp_dir) / "drive_cache", ignore_errors=True)
+    except Exception as e:
+        logger.warning(f"Não consegui limpar o cache de download do Drive ao final: {e}")
 
     # Libera o lock antes de sair - a próxima execução pode rodar de novo.
     lock.release()

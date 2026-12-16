@@ -244,6 +244,10 @@ class DriveApiScanner:
         self._lessons_root_id_cache: Optional[str] = None
         self._flashcards_root_id_cache: Optional[str] = None
         self._download_root = Path(settings.storage.temp_dir) / "drive_cache"
+        # Opcional (ligado só pelo auto_pipeline): skip_if_done(unit_code, titulo) -> True evita BAIXAR do Drive os
+        # materiais de uma aula que o pipeline vai pular de qualquer jeito (já concluída). Sem isso, toda rodada
+        # baixava ~10 GB só pra descobrir que as aulas já estavam prontas.
+        self.skip_if_done = None
 
     def _lessons_root_id(self) -> Optional[str]:
         if self._lessons_root_id_cache is None:
@@ -315,6 +319,8 @@ class DriveApiScanner:
                 return []
         except Exception as e:
             logger.warning(f"[{unit_code}] Não consegui checar a marca {MARCA_AGUARDANDO} em '{lesson_folder['name']}': {e}")
+        if self.skip_if_done and self.skip_if_done(unit_code, lesson_folder["name"]):
+            return [{"lesson_title": lesson_folder["name"], "slide": [], "audio": [], "folder_path": lesson_folder["id"]}]
         download_dir = self._download_root / unit_code / _nome_seguro(lesson_folder["name"])
         direct = self._find_direct_materials(lesson_folder["id"], download_dir)
         if direct["slide"] or direct["audio"]:
@@ -328,6 +334,13 @@ class DriveApiScanner:
         sub_lessons = []
         for subfolder in sorted(self._list_subfolders(lesson_folder["id"]), key=lambda f: f["name"]):
             sub_download_dir = self._download_root / unit_code / _nome_seguro(lesson_folder["name"]) / _nome_seguro(subfolder["name"])
+            if self.skip_if_done:
+                titulo_previo = subfolder["name"]
+                if re.match(r"(?i)^\s*parte\s*\d+\s*$", titulo_previo):
+                    titulo_previo = f"{lesson_folder[name].strip()} - {titulo_previo.strip().capitalize()}"
+                if self.skip_if_done(unit_code, titulo_previo):
+                    sub_lessons.append({"lesson_title": titulo_previo, "slide": [], "audio": [], "folder_path": subfolder["id"]})
+                    continue
             sub_materials = self._find_direct_materials(subfolder["id"], sub_download_dir)
             if not (sub_materials["slide"] or sub_materials["audio"]):
                 # Parte com o material em sub-subpastas (ex.: "Aula 15 - Parte 1" com "Vídeo 1/2/3"):
